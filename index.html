@@ -186,11 +186,44 @@
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
   }
   .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  select {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font: inherit; color: inherit;
+  }
+  .q-row { display: flex; gap: 10px; }
+  .q-row input { flex: 1; min-width: 0; }
+  .danger { color: var(--soon); }
+  .level { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 20px; }
+  .level .lv { font-size: 2.6rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+  .level .xp { color: var(--muted); font-size: .9rem; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .bar { height: 10px; background: var(--bg); border-radius: 99px; overflow: hidden; margin-top: 12px; border: 1px solid var(--line); }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .q-title { margin: 24px 0 4px; font-size: 1rem; font-weight: 700; }
+  .q-title.warn { color: var(--soon); }
+  .day-nav { display: flex; align-items: center; gap: 8px; margin: 20px 0 4px; }
+  .day-nav strong { flex: 1; }
+  .day-nav button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  .day-sum { color: var(--muted); font-size: .9rem; margin-bottom: 4px; }
+  .tier { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; border: 2px solid var(--muted); }
+  .tier.S { border-color: var(--soon); color: var(--soon); }
+  .tier.A { border-color: var(--accent); color: var(--accent); }
+  .q li { flex-wrap: wrap; }
+  .q .btns { display: flex; gap: 2px; }
+  .q .btns button { font-size: 1.15rem; border: 1px solid var(--line); margin-left: 4px; padding: 6px 10px; background: none; border-radius: 8px; cursor: pointer; color: var(--muted); }
+  .q .btns .ok.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .q .btns .no.on { background: var(--soon); border-color: var(--soon); color: #fff; }
+  .q li.done .title { color: var(--muted); text-decoration: line-through; }
+  .reason { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
+  .reason input { flex: 1; min-width: 160px; }
+  .reason .msg-err { flex-basis: 100%; color: var(--soon); font-size: .85rem; }
+  .hist button { width: 100%; display: flex; gap: 12px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 0; cursor: pointer; font: inherit; color: inherit; }
+  .hist .d { flex: 1; } .hist .n { color: var(--muted); font-variant-numeric: tabular-nums; } .hist .x { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
 </style>
 </head>
 <body>
 <main>
-  <div class="tabs nav" role="group" aria-label="Trang"><button type="button" id="nav-events">Sự kiện</button><button type="button" id="nav-notes">Ghi chép</button></div>
+  <div class="tabs nav" role="group" aria-label="Trang"><button type="button" id="nav-quests">Tiến độ</button><button type="button" id="nav-events">Sự kiện</button><button type="button" id="nav-notes">Ghi chép</button></div>
   <div id="page-events">
   <section class="hero" aria-live="off" id="hero"></section>
 
@@ -202,6 +235,26 @@
 
   <div class="tabs" role="group" aria-label="Chế độ hiển thị"><button type="button" id="tab-list">Danh sách</button><button type="button" id="tab-cal">Lịch</button></div>
   <div id="view"></div>
+  </div>
+
+  <div id="page-quests" class="q" hidden>
+    <div id="level"></div>
+    <form id="q-form">
+      <input class="name" id="q-name" type="text" placeholder="Công việc, ví dụ: Học 1 giờ tiếng Anh" required maxlength="80" aria-label="Tên công việc">
+      <div class="q-row">
+        <input id="q-date" type="date" required aria-label="Ngày">
+        <select id="q-tier" aria-label="Mốc">
+          <option value="S">S (+100 / −150)</option><option value="A">A (+50 / −75)</option>
+          <option value="B" selected>B (+20 / −30)</option><option value="C">C (+10 / −15)</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="add" id="q-submit" type="submit">Thêm</button>
+        <button class="ghost" id="q-cancel" type="button" hidden>Hủy</button>
+        <button class="ghost danger" id="q-delete" type="button" hidden>Xóa</button>
+      </div>
+    </form>
+    <div id="quests"></div>
   </div>
 
   <div id="page-notes" hidden>
@@ -560,19 +613,185 @@
     el.style.height = Math.min(el.scrollHeight, 140) + "px";
   });
 
+  // ---------- Tiến độ công việc ----------
+  const QKEY = "countdown-tasks";
+  const TIERS = { S: [100, 150], A: [50, 75], B: [20, 30], C: [10, 15] };
+  const PERFECT_MIN = 3, PERFECT_BONUS = 20;
+  let tasks = [];
+  try { tasks = JSON.parse(localStorage.getItem(QKEY)) || []; } catch (e) {}
+  function saveTasks() { try { localStorage.setItem(QKEY, JSON.stringify(tasks)); } catch (e) {} }
+
+  let qDay = dayKey(Date.now()), qEditing = null, qFailing = null, qErr = "";
+  const sgn = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
+  const dayTs = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+  const taskXp = (t) => t.status === "done" ? TIERS[t.tier][0] : t.status === "fail" ? -TIERS[t.tier][1] : 0;
+  const isPerfect = (date) => { const l = tasks.filter((t) => t.date === date); return l.length >= PERFECT_MIN && l.every((t) => t.status === "done"); };
+  const dayXp = (date) => tasks.filter((t) => t.date === date).reduce((a, t) => a + taskXp(t), 0) + (isPerfect(date) ? PERFECT_BONUS : 0);
+  const base = (n) => 25 * n * (n + 3); // tổng XP cần để đạt level n
+  const levelOf = (xp) => { let n = 0; while (base(n + 1) <= xp) n++; return n; };
+
+  // Tính lại từ đầu theo thứ tự thời gian; XP không xuống dưới 0
+  function totalXp() {
+    const ev = [];
+    tasks.forEach((t) => { if (t.status !== "todo") ev.push({ at: t.at || dayTs(t.date), xp: taskXp(t) }); });
+    [...new Set(tasks.map((t) => t.date))].filter(isPerfect).forEach((d) => {
+      const at = Math.max(...tasks.filter((t) => t.date === d).map((t) => t.at || dayTs(d)));
+      ev.push({ at: at + 1, xp: PERFECT_BONUS });
+    });
+    return ev.sort((a, b) => a.at - b.at).reduce((a, e) => Math.max(0, a + e.xp), 0);
+  }
+
+  function qSetStatus(t, st, reason) {
+    if (t.status === st) { t.status = "todo"; t.reason = ""; t.at = 0; }
+    else { t.status = st; t.reason = reason || ""; t.at = Date.now(); }
+    saveTasks(); render_q();
+  }
+
+  function qStartEdit(t) {
+    qEditing = t.id;
+    $("q-name").value = t.name; $("q-date").value = t.date; $("q-tier").value = t.tier;
+    $("q-submit").textContent = "Lưu"; $("q-cancel").hidden = false; $("q-delete").hidden = false;
+    render_q(); $("q-name").focus();
+    $("q-form").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  function qResetForm() {
+    qEditing = null; $("q-name").value = ""; $("q-date").value = qDay;
+    $("q-submit").textContent = "Thêm"; $("q-cancel").hidden = true; $("q-delete").hidden = true;
+  }
+
+  function qItem(t, showDate) {
+    const li = document.createElement("li");
+    li.className = t.status + (t.id === qEditing ? " editing" : "");
+    const tier = document.createElement("div"); tier.className = "tier " + t.tier; tier.textContent = t.tier;
+    const info = document.createElement("div"); info.className = "info";
+    const title = document.createElement("div"); title.className = "title"; title.textContent = t.name;
+    const sub = document.createElement("div"); sub.className = "when";
+    const [g, l] = TIERS[t.tier];
+    sub.textContent = (showDate ? dayLabel(dayTs(t.date)) + " · " : "") +
+      (t.status === "done" ? "Hoàn thành " + sgn(g) + " XP"
+       : t.status === "fail" ? "Không hoàn thành " + sgn(-l) + " XP · Lý do: " + t.reason
+       : sgn(g) + " nếu xong, " + sgn(-l) + " nếu không");
+    info.append(title, sub);
+
+    const btns = document.createElement("div"); btns.className = "btns";
+    const mk = (cls, text, label, on, fn) => {
+      const b = document.createElement("button"); b.type = "button";
+      b.className = cls + (on ? " on" : ""); b.textContent = text; b.setAttribute("aria-label", label + ": " + t.name);
+      b.addEventListener("click", fn); return b;
+    };
+    btns.append(
+      mk("ok", "✓", "Hoàn thành", t.status === "done", () => { qFailing = null; qSetStatus(t, "done"); }),
+      mk("no", "✕", "Không hoàn thành", t.status === "fail", () => {
+        if (t.status === "fail") qSetStatus(t, "fail"); else { qFailing = t.id; qErr = ""; render_q(); }
+      }),
+      mk("edit", "✎", "Sửa", false, () => qStartEdit(t)));
+    li.append(tier, info, btns);
+
+    if (qFailing === t.id) {
+      const box = document.createElement("div"); box.className = "reason";
+      const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = 200;
+      inp.placeholder = "Vì sao không hoàn thành? (tối thiểu 5 ký tự)"; inp.setAttribute("aria-label", "Lý do");
+      const save = document.createElement("button"); save.type = "button"; save.className = "add"; save.textContent = "Lưu lý do";
+      const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "ghost"; cancel.textContent = "Hủy";
+      const submit = () => {
+        const r = inp.value.trim();
+        if (r.length < 5) { qErr = "Hãy ghi lý do rõ hơn (ít nhất 5 ký tự)."; render_q(); return; }
+        qFailing = null; qErr = ""; qSetStatus(t, "fail", r);
+      };
+      save.addEventListener("click", submit);
+      cancel.addEventListener("click", () => { qFailing = null; qErr = ""; render_q(); });
+      inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); submit(); } });
+      box.append(inp, save, cancel);
+      if (qErr) { const m = document.createElement("div"); m.className = "msg-err"; m.textContent = qErr; box.appendChild(m); }
+      li.appendChild(box);
+      setTimeout(() => inp.focus(), 0);
+    }
+    return li;
+  }
+
+  const qList = (items, empty, showDate) => {
+    const ul = document.createElement("ul");
+    if (!items.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = empty; ul.appendChild(li); }
+    items.forEach((t) => ul.appendChild(qItem(t, showDate)));
+    return ul;
+  };
+  const heading = (text, cls) => { const h = document.createElement("h3"); h.className = "q-title " + (cls || ""); h.textContent = text; return h; };
+
+  function render_q() {
+    const today = dayKey(Date.now());
+    const xp = totalXp(), lv = levelOf(xp), lo = base(lv), hi = base(lv + 1);
+    $("level").innerHTML = '<div class="level"><div class="lv">Lv ' + lv + '</div><div class="xp">' + xp +
+      ' XP · còn ' + (hi - xp) + ' XP để lên Lv ' + (lv + 1) + '</div><div class="bar"><i style="width:' +
+      Math.round(((xp - lo) / (hi - lo)) * 100) + '%"></i></div></div>';
+
+    const box = $("quests"); box.replaceChildren();
+    const order = { S: 0, A: 1, B: 2, C: 3 };
+
+    const open = tasks.filter((t) => t.date < today && t.status === "todo").sort((a, b) => a.date.localeCompare(b.date));
+    if (open.length) {
+      box.append(heading("Chưa chốt (" + open.length + ")", "warn"), qList(open, "", true));
+    }
+
+    const nav = document.createElement("div"); nav.className = "day-nav";
+    const strong = document.createElement("strong"); strong.textContent = dayLabel(dayTs(qDay));
+    const nb = (text, label, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.setAttribute("aria-label", label); b.addEventListener("click", fn); return b; };
+    const go = (n) => { qDay = dayKey(dayTs(qDay) + n * 86400000); if (!qEditing) $("q-date").value = qDay; render_q(); };
+    nav.append(strong, nb("Hôm nay", "Về hôm nay", () => { qDay = today; if (!qEditing) $("q-date").value = qDay; render_q(); }), nb("‹", "Ngày trước", () => go(-1)), nb("›", "Ngày sau", () => go(1)));
+    box.appendChild(nav);
+
+    const day = tasks.filter((t) => t.date === qDay).sort((a, b) => order[a.tier] - order[b.tier]);
+    const sum = document.createElement("div"); sum.className = "day-sum";
+    sum.textContent = day.filter((t) => t.status === "done").length + "/" + day.length + " việc xong · " + sgn(dayXp(qDay)) + " XP" +
+      (isPerfect(qDay) ? " · Ngày hoàn hảo " + sgn(PERFECT_BONUS) : (day.length < PERFECT_MIN ? "" : " · Xong hết để nhận " + sgn(PERFECT_BONUS)));
+    box.append(sum, qList(day, "Chưa có việc nào trong ngày này.", false));
+
+    const days = [...new Set(tasks.map((t) => t.date))].sort().reverse().slice(0, 14);
+    if (days.length) {
+      box.appendChild(heading("Lịch sử theo ngày"));
+      const wrap = document.createElement("div"); wrap.className = "hist";
+      days.forEach((d) => {
+        const l = tasks.filter((t) => t.date === d), x = dayXp(d);
+        const b = document.createElement("button"); b.type = "button";
+        const a = document.createElement("span"); a.className = "d"; a.textContent = dayLabel(dayTs(d));
+        const n = document.createElement("span"); n.className = "n"; n.textContent = l.filter((t) => t.status === "done").length + "/" + l.length;
+        const c = document.createElement("span"); c.className = "x"; c.textContent = sgn(x) + " XP";
+        b.append(a, n, c);
+        b.addEventListener("click", () => { qDay = d; render_q(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+        wrap.appendChild(b);
+      });
+      box.appendChild(wrap);
+    }
+  }
+
+  $("q-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const name = $("q-name").value.trim(), date = $("q-date").value, tier = $("q-tier").value;
+    if (!name || !date) return;
+    if (qEditing) tasks = tasks.map((t) => (t.id === qEditing ? { ...t, name, date, tier } : t));
+    else tasks.push({ id: Date.now() + Math.random().toString(36).slice(2), name, tier, date, status: "todo", reason: "", at: 0 });
+    saveTasks(); qDay = date; qResetForm(); render_q();
+  });
+  $("q-cancel").addEventListener("click", () => { qResetForm(); render_q(); });
+  $("q-delete").addEventListener("click", () => {
+    tasks = tasks.filter((t) => t.id !== qEditing); saveTasks(); qResetForm(); render_q();
+  });
+  $("q-date").value = qDay;
+
   // ---------- Chuyển trang ----------
   let page = "events";
-  try { if (localStorage.getItem("countdown-page") === "notes") page = "notes"; } catch (e) {}
+  try { const sp = localStorage.getItem("countdown-page"); if (sp === "notes" || sp === "quests") page = sp; } catch (e) {}
 
   function showPage(p) {
     page = p;
     try { localStorage.setItem("countdown-page", p); } catch (e) {}
-    $("page-events").hidden = p !== "events";
-    $("page-notes").hidden = p !== "notes";
-    $("nav-events").setAttribute("aria-pressed", p === "events");
-    $("nav-notes").setAttribute("aria-pressed", p === "notes");
+    ["events", "notes", "quests"].forEach((k) => {
+      $("page-" + k).hidden = p !== k;
+      $("nav-" + k).setAttribute("aria-pressed", p === k);
+    });
     if (p === "notes") { renderNotes(true); $("note-input").focus(); }
+    if (p === "quests") render_q();
   }
+  $("nav-quests").addEventListener("click", () => showPage("quests"));
   $("nav-events").addEventListener("click", () => showPage("events"));
   $("nav-notes").addEventListener("click", () => showPage("notes"));
 
