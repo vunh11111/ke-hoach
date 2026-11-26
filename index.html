@@ -219,6 +219,11 @@
   .reason .msg-err { flex-basis: 100%; color: var(--soon); font-size: .85rem; }
   .hist button { width: 100%; display: flex; gap: 12px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 0; cursor: pointer; font: inherit; color: inherit; }
   .hist .d { flex: 1; } .hist .n { color: var(--muted); font-variant-numeric: tabular-nums; } .hist .x { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+
+  .note-tools { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 4px; }
+  .note-tools .ghost { padding: 6px 12px; font-size: .85rem; }
+  .meta .cp:hover { color: var(--accent); }
+  .meta .cp { font-size: .75rem; }
 </style>
 </head>
 <body>
@@ -258,6 +263,7 @@
   </div>
 
   <div id="page-notes" hidden>
+    <div class="note-tools"><button class="ghost" type="button" id="copy-today">Sao chép hôm nay</button><button class="ghost" type="button" id="copy-all">Sao chép tất cả</button></div>
     <div id="notes"></div>
     <form class="composer" id="note-form">
       <textarea id="note-input" rows="1" placeholder="Viết gì đó… (Enter để gửi, Shift+Enter để xuống dòng)" aria-label="Ghi chép mới"></textarea>
@@ -583,7 +589,13 @@
         saveNotes();
         renderNotes(false);
       });
-      meta.append(time, del);
+      const cp = document.createElement("button");
+      cp.type = "button";
+      cp.className = "cp";
+      cp.textContent = "Chép";
+      cp.setAttribute("aria-label", "Sao chép ghi chép lúc " + time.textContent);
+      cp.addEventListener("click", () => copyText(n.text, cp, "Đã chép"));
+      meta.append(time, cp, del);
       msg.append(bubble, meta);
       box.appendChild(msg);
     });
@@ -776,6 +788,57 @@
     tasks = tasks.filter((t) => t.id !== qEditing); saveTasks(); qResetForm(); render_q();
   });
   $("q-date").value = qDay;
+
+  // ---------- Sao chép ----------
+  function copyText(text, btn, okLabel) {
+    const original = btn.textContent;
+    const done = (ok) => {
+      btn.textContent = ok ? okLabel : "Không chép được";
+      setTimeout(() => { btn.textContent = original; }, 1500);
+    };
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      ta.remove(); done(ok);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(() => done(true), fallback);
+    } else fallback();
+  }
+
+  // Văn bản xuất ra: tiêu đề ngày đầy đủ, mỗi tin một dòng "[giờ:phút] nội dung"
+  function notesToText(list) {
+    let out = [], lastKey = "";
+    [...list].sort((a, b) => a.time - b.time).forEach((n) => {
+      const d = new Date(n.time), key = dayKey(n.time);
+      if (key !== lastKey) {
+        if (out.length) out.push("");
+        out.push(WD[d.getDay()] + ", " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear());
+        lastKey = key;
+      }
+      out.push("[" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + "] " + n.text);
+    });
+    return out.join("\n");
+  }
+
+  function copyNotes(list, btn, okLabel) {
+    if (!list.length) {
+      const o = btn.textContent;
+      btn.textContent = "Chưa có ghi chép";
+      setTimeout(() => { btn.textContent = o; }, 1500);
+      return;
+    }
+    copyText(notesToText(list), btn, okLabel);
+  }
+
+  $("copy-all").addEventListener("click", (ev) => copyNotes(notes, ev.currentTarget, "Đã chép tất cả"));
+  $("copy-today").addEventListener("click", (ev) => {
+    const k = dayKey(Date.now());
+    copyNotes(notes.filter((n) => dayKey(n.time) === k), ev.currentTarget, "Đã chép hôm nay");
+  });
 
   // ---------- Chuyển trang ----------
   let page = "events";
