@@ -2,8 +2,15 @@
 // Biến môi trường cần có: APP_PASSWORD, và cặp URL/TOKEN do Upstash Redis tự thêm vào dự án.
 const crypto = require("crypto");
 
-const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// Tìm cặp biến URL/TOKEN của Upstash với bất kỳ tiền tố nào (KV_, STORAGE_, UPSTASH_REDIS_...)
+function findEnv(suffixes) {
+  const k = Object.keys(process.env).find(
+    (n) => suffixes.some((x) => n.endsWith(x)) && !n.includes("READ_ONLY")
+  );
+  return k ? process.env[k] : undefined;
+}
+const URL_ = findEnv(["_REST_API_URL", "_REDIS_REST_URL"]);
+const TOKEN = findEnv(["_REST_API_TOKEN", "_REDIS_REST_TOKEN"]);
 const KEY = "app-state";
 
 async function redis(cmd) {
